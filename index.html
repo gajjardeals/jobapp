@@ -1,0 +1,159 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+body{font-family:system-ui;margin:0;padding:12px 12px 80px;
+ background:var(--tg-theme-secondary-bg-color,#f2f2f2);color:var(--tg-theme-text-color,#111)}
+.c{background:var(--tg-theme-bg-color,#fff);border-radius:12px;padding:12px;margin:10px 0}
+label{display:block;font-size:13px;margin-top:8px}
+input,select{width:100%;box-sizing:border-box;padding:9px;font-size:15px}
+input[type=checkbox]{width:auto}
+button{padding:10px 14px;margin:8px 6px 0 0;border:0;border-radius:8px;
+ background:var(--tg-theme-button-color,#2481cc);color:var(--tg-theme-button-text-color,#fff)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;padding:8px;
+ background:var(--tg-theme-bg-color,#fff)}
+nav button{flex:1;margin:0}
+</style></head>
+<body>
+<div id="v">Loading...</div>
+<nav><button data-tab="jobs">Jobs</button><button data-tab="me">My profile</button>
+<button data-tab="emp">Employer</button></nav>
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbwwNPNgmLPDwWElBVZmx3LHfpPbAkT38PyzNl4wJ0j7nn4DkGFOxVjhOebts5-dxptl/exec';
+const tg = Telegram.WebApp; tg.ready(); tg.expand();
+const v = document.getElementById('v');
+let S, tab = 'jobs', editing = null, filter = {};
+
+const h = x => String(x ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const L = s => h((S && S.texts['ui_' + s]) || s);
+
+async function call(action, data) {
+  const r = await fetch(API + '?api=1', { method: 'POST',
+    body: JSON.stringify({ action, data, initData: tg.initData }) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error);
+  return j.data;
+}
+
+const opts = (list, val) => '<option value="">-</option>' +
+  list.map(o => `<option ${o === val ? 'selected' : ''}>${h(o)}</option>`).join('');
+
+// field: [key, label, list name or input type]
+function fields(spec, val) {
+  return spec.map(([k, label, type = 'text']) => {
+    if (type === 'checkbox')
+      return `<label><input type="checkbox" data-k="${k}" ${val[k] ? 'checked' : ''}> ${L(label)}</label>`;
+    const input = S.lists[type]
+      ? `<select data-k="${k}">${opts(S.lists[type], val[k])}</select>`
+      : `<input data-k="${k}" type="${type}" value="${h(val[k])}">`;
+    return `<label>${L(label)}${input}</label>`;
+  }).join('');
+}
+
+const G = {
+  edu: ['Education', 'max_degrees', [['degree', 'Degree'], ['stream', 'Stream'], ['year', 'Year', 'number']]],
+  work: ['Work experience', 'max_work', [['title', 'Job title'], ['company', 'Company'],
+    ['from', 'From', 'month'], ['to', 'To', 'month'], ['current', 'I work here now', 'checkbox']]],
+  certs: ['Certificates', 'max_certificates', [['name', 'Certificate'], ['year', 'Year', 'number']]]
+};
+const item = (g, x) => `<div class="c item">${fields(G[g][2], x)}<button data-rm="1">${L('Remove')}</button></div>`;
+const group = g => `<h3>${L(G[g][0])}</h3><div data-g="${g}">` +
+  (S.profile[g] || []).map(x => item(g, x)).join('') +
+  `</div><button data-add="${g}">${L('Add')}</button>`;
+
+const consent = action => `<details><summary>${L('Terms and privacy')}</summary>` +
+  S.terms.map(t => `<p>${h(t)}</p>`).join('') + `</details>
+  <label><input type="checkbox" data-k="consent"> ${L('I am 18 or older and accept the terms')}</label>
+  <button data-send="${action}">${L('Submit')}</button>`;
+
+function jobsView() {
+  const pick = (k, list, label) => `<label>${L(label)}<select data-f="${k}">${opts(S.lists[list], filter[k])}</select></label>`;
+  const found = S.jobs.filter(j => Object.keys(filter).every(k => !filter[k] || j[k] === filter[k]));
+  return pick('function', 'Function', 'Function') + pick('city', 'City', 'City') +
+    pick('jobType', 'Job type', 'Job type') + (found.map(j => `<div class="c">
+    <b>${h(j.title)}</b><div>${h(j.name)} · ${h(j.city)} · ${h(j.jobType)}</div>
+    <div>₹${h(j.salaryFrom)} to ${h(j.salaryTo)} a year · ${h(j.openings)} opening(s)</div>
+    <div>${h(j.qualification)} · ${h(j.experience)} · ${h(j.skills)}</div>
+    <small>${L(j.badge)}. ${L('Never pay anyone for a job')}</small></div>`).join('') || `<p>${L('No jobs yet')}</p>`);
+}
+
+function profileView() {
+  return '<div id="form">' + fields([['first', 'First name'], ['surname', 'Surname'],
+    ['city', 'City', 'City'], ['prefCity', 'Preferred work city (optional)'],
+    ['languages', 'Languages (optional)']], S.profile) +
+    group('edu') + group('work') + group('certs') + '<h3>' + L('Job wanted') + '</h3>' +
+    fields([['function', 'Function', 'Function'], ['role', 'Role'], ['jobType', 'Job type', 'Job type'],
+      ['notice', 'Can join', 'Notice period'], ['skills', 'Top 3 skills'],
+      ['expected', 'Expected yearly salary (optional)', 'number']], S.profile) +
+    consent('profile') + `</div><button data-del="1">${L('Delete my account and data')}</button>`;
+}
+
+function empView() {
+  if (editing === null)
+    return `<button data-edit="">${L('Post a job')}</button>` + S.mine.map(j => `<div class="c">
+      <b>${h(j.title)}</b><div>${h(j.city)} · ${h(j.status)}</div>` +
+      (['Pending', 'Approved'].includes(j.status) ? `<button data-edit="${h(j.id)}">${L('Edit')}</button>
+      <button data-fill="${h(j.id)}" data-hired="1">${L('Filled, hired here')}</button>
+      <button data-fill="${h(j.id)}">${L('Filled or closed')}</button>` : '') + '</div>').join('');
+  const job = S.mine.find(j => j.id === editing) || {};
+  return '<div id="form">' + fields([['company', 'Company name'], ['person', 'Contact person'],
+    ['position', 'Your position'], ['companyCity', 'Company city'], ['industry', 'Industry', 'Industry'],
+    ['website', 'Website (optional)']], S.company) + '<h3>' + L('Job') + '</h3>' +
+    fields([['title', 'Job title'], ['function', 'Function', 'Function'], ['openings', 'Openings', 'number'],
+      ['city', 'Job city', 'City'], ['jobType', 'Job type', 'Job type'],
+      ['qualification', 'Qualification', 'Qualification'], ['experience', 'Experience range'],
+      ['skills', 'Skills'], ['salaryFrom', 'Yearly salary from', 'number'],
+      ['salaryTo', 'Yearly salary to', 'number']], job) + consent('job') + '</div>';
+}
+
+const draw = () => v.innerHTML = { jobs: jobsView, me: profileView, emp: empView }[tab]();
+
+function read(root) {
+  const get = (el, skipItems) => Object.fromEntries([...el.querySelectorAll('[data-k]')]
+    .filter(i => !skipItems || !i.closest('.item'))
+    .map(i => [i.dataset.k, i.type === 'checkbox' ? i.checked : i.value]));
+  const data = get(root, true);
+  root.querySelectorAll('[data-g]').forEach(g =>
+    data[g.dataset.g] = [...g.children].map(c => get(c)));
+  return data;
+}
+
+async function send(action, data) {
+  try {
+    const fresh = await call(action, data);
+    if (action === 'remove') return tg.close();
+    S = fresh; editing = null; draw();
+    tg.showAlert(action === 'job' ? 'Sent for approval.' : 'Saved.');
+  } catch (e) { tg.showAlert(e.message); }
+}
+
+v.onchange = e => {
+  const k = e.target.dataset.f;
+  if (k) { filter[k] = e.target.value; draw(); }
+};
+
+document.body.onclick = e => {
+  const b = e.target.closest('button');
+  if (!b || !S) return;
+  const d = b.dataset;
+  if (d.tab) { tab = d.tab; editing = null; draw(); }
+  else if (d.add) {
+    const box = v.querySelector(`[data-g="${d.add}"]`);
+    if (box.children.length >= S.settings[G[d.add][1]]) return tg.showAlert('Limit reached.');
+    box.insertAdjacentHTML('beforeend', item(d.add, {}));
+  }
+  else if (d.rm) b.closest('.item').remove();
+  else if (d.edit !== undefined) { editing = d.edit; draw(); }
+  else if (d.fill) send('filled', { id: d.fill, hired: !!d.hired });
+  else if (d.del) tg.showConfirm('Delete everything?', yes => yes && send('remove'));
+  else if (d.send) {
+    b.disabled = true;
+    send(d.send, Object.assign(read(document.getElementById('form')), { id: editing }))
+      .finally(() => b.disabled = false);
+  }
+};
+
+call('boot').then(data => { S = data; draw(); })
+  .catch(e => v.textContent = e.message);
+</script></body></html>
