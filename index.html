@@ -326,4 +326,7 @@ document.addEventListener('click', e => {
       .catch(err => tg.showAlert(err.message));
   });
 });
+</script><script>
+window.onerror = (message, source, line) =>
+  tg.showAlert(message + ' (line ' + line + ')');
 </script></body></html>
