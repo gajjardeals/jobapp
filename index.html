@@ -193,4 +193,109 @@ call('boot').then(data => {
   document.getElementById('appname').textContent = S.settings.app_name;
   draw();
 }).catch(e => v.textContent = e.message);
+</script><script>
+const base = { home: homeView, emp: empView, me: profileView, draw: draw };
+let only = '', opened = false;
+
+draw = function () {
+  if (!opened) {
+    opened = true;
+    only = tg.initDataUnsafe.start_param || '';
+    if (only) { tab = 'jobs'; call('view', { id: only }).catch(() => {}); }
+  }
+  base.draw();
+};
+
+const btn = (act, label, id = '', yes = '') =>
+  `<button data-act="${act}" data-id="${h(id)}" data-yes="${yes}">${L(label)}</button>`;
+
+homeView = () => base.home().replace('Applying from the app is coming soon.',
+  'Tap I am interested. Contacts are shared if the employer accepts.') +
+  (S.seekers ? `<div class="c">${S.seekers} ${L('job seekers')}</div>` : '') +
+  btn('shareapp', 'Share with friend');
+
+function inRange(j) {
+  if (!filter.salary) return true;
+  const n = (filter.salary.match(/\d+/g) || []).map(x => x * 100000);
+  const lo = /under/i.test(filter.salary) && n.length === 1 ? 0 : n[0];
+  const hi = /more/i.test(filter.salary) ? Infinity : n[n.length - 1];
+  return Number(j.salaryTo) >= lo && Number(j.salaryFrom) < hi;
+}
+
+jobsView = function () {
+  const pick = (k, label, list) => `<label>${L(label)}<select data-f="${k}">${opts(S.lists[list], filter[k])}</select></label>`;
+  const found = S.jobs.filter(j => (!only || j.id === only) && inRange(j) &&
+    ['function', 'city', 'jobType'].every(k => !filter[k] || j[k] === filter[k]));
+  const top = only ? btn('all', 'See all jobs') : '<div class="c">' + pick('function', 'Function', 'Function') +
+    pick('city', 'City', 'City') + pick('jobType', 'Job type', 'Job type') +
+    pick('salary', 'Yearly salary', 'Salary range') + '</div>';
+  return top + (found.map(j => `<div class="c"><h3>${h(j.title)}</h3>
+    <div>${h(j.name)} · ${h(j.city)}</div>
+    <div>₹${h(j.salaryFrom)} to ${h(j.salaryTo)} a year</div>
+    <span class="tag">${L(j.badge)}</span>
+    <details data-job="${h(j.id)}"><summary>${L('Details')}</summary>
+    ${h(j.jobType)} · ${h(j.openings)} opening(s)<br>
+    ${h(j.qualification)} · ${h(j.experience)} · ${h(j.skills)}</details>
+    ${btn('interest', 'I am interested', j.id)}${btn('share', 'Share', j.id)}</div>`).join('')
+    || `<div class="c">${L(only ? 'Position closed' : 'No jobs yet')}</div>`);
+};
+
+profileView = () => (S.sent.length ? `<h3>${L('My interests')}</h3>` + S.sent.map(x =>
+  `<div class="c">${h(x.title)} <span class="tag">${h(x.status)}</span>` +
+  (x.username ? `<br>${h(x.person)}: @${h(x.username)}` : '') + '</div>').join('') : '') + base.me();
+
+empView = function () {
+  const mail = S.email ? `<div class="c">${L('Verified email')}: ${h(S.email)}</div>` :
+    `<div class="c"><h3>${L('Verify your work email')}</h3>
+    <input id="em" type="email" placeholder="hr@yourcompany.com">${btn('code', 'Send code')}
+    <input id="cd" inputmode="numeric" placeholder="6-digit code">${btn('check', 'Verify')}</div>`;
+  if (editing !== null) return mail + base.emp();
+  const inbox = S.inbox.map(x => `<div class="c"><h3>${h(x.name)}</h3>
+    <div>${h(x.job)} · ${h(x.city)}</div><div>${h(x.role)} · ${h(x.skills)}</div>
+    <div>${h(x.edu)}</div><div>${h(x.work)}</div>` +
+    (x.status === 'Sent' ? btn('answer', 'Accept', x.id, '1') + btn('answer', 'Decline', x.id)
+      : `<span class="tag">${h(x.status)}</span>`) +
+    (x.username ? `<br>@${h(x.username)}` : '') + '</div>').join('');
+  const counts = S.mine.map(j => `<div>${h(j.title)}: ${L('seen by')} ${j.views}, ${j.interested} ${L('interested')}</div>`).join('');
+  return mail + base.emp() + (counts ? `<div class="c">${counts}</div>` : '') +
+    (inbox ? `<h3>${L('Interested seekers')}</h3>` + inbox : '');
+};
+
+async function run(action, data, message, keep) {
+  try {
+    const out = await call(action, data);
+    if (!keep) { S = out; draw(); }
+    tg.showAlert(message);
+  } catch (e) { tg.showAlert(e.message); }
+}
+
+const share = (url, text) => tg.openTelegramLink('https://t.me/share/url?url=' +
+  encodeURIComponent(url) + '&text=' + encodeURIComponent(text));
+
+document.addEventListener('toggle', e => {
+  const id = e.target.dataset && e.target.dataset.job;
+  if (id && e.target.open) call('view', { id }).catch(() => {});
+}, true);
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || !S) return;
+  const { act, id, yes, tab: moved } = b.dataset;
+  if (moved && only) { only = ''; draw(); }
+  if (!act) return;
+  const link = S.settings.direct_link;
+  if (act === 'all') { only = ''; draw(); }
+  if (act === 'code') run('code', { email: document.getElementById('em').value }, 'Code sent. Check your email.', true);
+  if (act === 'check') run('check', { code: document.getElementById('cd').value }, 'Email verified.');
+  if (act === 'answer') run('answer', { id, yes: !!yes }, 'Saved.');
+  if (act === 'interest') tg.showConfirm(
+    'If the employer accepts, your surname, current company and Telegram username are shared. Continue?',
+    ok => ok && run('interest', { id }, 'Interest sent.'));
+  if ((act === 'share' || act === 'shareapp') && !link) return tg.showAlert('Sharing is not set up yet.');
+  if (act === 'shareapp') share(link, S.texts.share_app);
+  if (act === 'share') {
+    const j = S.jobs.find(x => x.id === id);
+    share(link + '?startapp=' + id, S.texts.share_job.replace('{title}', j.title).replace('{city}', j.city));
+  }
+});
 </script></body></html>
