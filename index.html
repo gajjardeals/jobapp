@@ -298,4 +298,32 @@ document.addEventListener('click', e => {
     share(link + '?startapp=' + id, S.texts.share_job.replace('{title}', j.title).replace('{city}', j.city));
   }
 });
+</script><script>
+const draw4 = draw, home4 = homeView;
+
+draw = function () {
+  draw4();
+  v.querySelectorAll('[data-act="share"]').forEach(b =>
+    b.insertAdjacentHTML('afterend', btn('report', 'Report job', b.dataset.id)));
+};
+
+homeView = () => home4() + `<div class="c"><details><summary>${L('Help and complaints')}</summary>
+  <p>${h(S.texts.help_screen)}</p>
+  <p>${h(S.settings.officer_name)}<br>${h(S.settings.officer_email)}</p></details></div>`;
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || b.dataset.act !== 'report') return;
+  const id = b.dataset.id;
+  tg.showPopup({ title: 'Report job', message: 'What is wrong?', buttons: [
+    { id: 'Asked for money', type: 'default', text: 'Asked for money' },
+    { id: 'Fake job', type: 'default', text: 'Fake job' },
+    { id: 'Other', type: 'default', text: 'Other' }
+  ] }, reason => {
+    if (!reason) return;
+    call('report', { id, reason })
+      .then(() => tg.showAlert('Thank you. We will check it.'))
+      .catch(err => tg.showAlert(err.message));
+  });
+});
 </script></body></html>
